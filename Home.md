@@ -1,7 +1,8 @@
-# A streamlined VFIO+LookingGlass setup guide
-Note: Guide is written primarily for Ubuntu 18.04 and newer
+<span id="_hct5j4vd5crw" class="anchor"></span>A streamlined VFIO+LookingGlass setup guide
 
-## Preamble (pre-ramble)
+<span id="_bmo14v21lv77" class="anchor"></span>Note: Guide is written primarily for Ubuntu 18.04 and newer
+
+<span id="_r27sj4sm60em" class="anchor"></span>Preamble (pre-ramble)
 
 Hello, my name is Ove, also known as HikariKnight.
 I am a mostly unemployed IT worker and have been so the last 6 years, I have a passion for scripting, automation, virtualization, Linux and cross platform development.
@@ -14,35 +15,34 @@ I decided to write this guide to make it easier for people to get VFIO GPU passt
 Like in some cases related to SSD passthrough, they do not notify users that they need to configure their SSD as a SCSI device and make the virtual machine use the virtio-scsi controller in order to enable TRIM support.
 I also noticed all the guides I have seen, lack general quality of life tips and tricks as GPU passthrough is not super seamless by default.
 
-During this guide you will encounter 4 types of tables.
+During this guide you will encounter 3 types of tables.
 
 The terminal
 
 |                                                                |
 |----------------------------------------------------------------|
 | Text appearing like this, means it should be run in a terminal |
+|                                                                |
 
 File edit
 
-```
-Text in these boxes are meant to show what you should type in or copy+paste into files
-```
+|                                                                                        |
+|----------------------------------------------------------------------------------------|
+| Text in these boxes are meant to show what you should type in or copy+paste into files |
+|                                                                                        |
 
-Boxes like the one below are for editorial notes or extra information
-> Extra details or information
+The table below is used when there are different configurations to do based on hardware, you only need to focus on what the box below the configuration that matches your setup tells you to do, the boxes below the configuration header can be either a terminal box(black) or a file edit box(light grey).
 
-
-The table below is used when there are different configurations to do based on hardware, you only need to focus on what the box below the configuration that matches your setup tells you to do, the boxes below the configuration header can be either a terminal box or a file edit box(light grey/highlight).
-
-| Configuration 1 (terminal example) | Configuration 2 (file edit example)  |
-|------------------------------------|--------------------------------------|
-|     Things to do for config 1      |     `Things to do for config 2`      |
+|                           |                           |
+|---------------------------|---------------------------|
+| Configuration 1           | Configuration 2           |
+| Things to do for config 1 | Things to do for config 2 |
 
 Support me on patreon if you feel like it, sadly my release schedule is spotty at best due to real life.
 
 [*https://www.patreon.com/HikariKnight*](https://www.patreon.com/HikariKnight)
 
-## Why and what is this for? Why bother?
+<span id="_915kmrntdxfx" class="anchor"></span>Why and what is this for? Why bother?
 
 Dual booting is annoying, constantly having to reboot (and possibly wait through Windows Update deciding it is time to force you to install an update) to the operating system you need, depending on what you want or need to do.
 
@@ -78,8 +78,231 @@ Rokups Tech Notebook - [*https://rokups.github.io/*](https://rokups.github.io/)
 
 My own personal experience
 
+<span id="_6bpk3k2xi2am" class="anchor"></span>Setting everything up.
 
-# Making the virtual machine
+1.  Make sure virtualization is enabled in your UEFI/BIOS, it might be named VT-d or AMD-v or SVM, this is needed to literally even get started with anything here.
+
+2.  Your OS must be installed in UEFI mode too.
+
+3.  Only desktop computers can use VFIO easily, laptops can not use GPU Passthrough with VFIO reliably (really depends on how the laptop is assembled) and should not be attempted unless you know what you are doing.
+
+<span id="_ouzke16p248g" class="anchor"></span>Installing QEMU and Virt-Manager
+
+1.  Open your terminal and install all the needed packages
+    > Note: Keep the terminal open for the remainder of the guide.
+
+|                                             |
+|---------------------------------------------|
+| sudo apt install virt-manager qemu-kvm ovmf |
+|                                             |
+
+<span id="_5lpjqsgppodg" class="anchor"></span>Enable IOMMU on your system
+
+1.  Edit “/etc/default/grub” and tell the kernel to enable IOMMU at boot
+    > Note: there are different parameters for intel and amd!
+
+|                             |
+|-----------------------------|
+| sudo nano /etc/default/grub |
+|                             |
+
+1.  Add the below parameters based on your CPU manufacturer at the end of the GRUB\_CMDLINE\_LINUX\_DEFAULT= but make sure they are inside the quotes so it looks something similar to
+    > GRUB\_CMDLINE\_LINUX\_DEFAULT="quiet splash iommu=1 intel\_iommu=on"
+
+|                       |                         |
+|-----------------------|-------------------------|
+| **AMD \_\_\_**        | **INTEL \_\_\_**        |
+| iommu=1 amd\_iommu=on | iommu=1 intel\_iommu=on |
+|                       |                         |
+
+1.  Press CTRL+X then Enter/Return to save.
+
+2.  Update the grub config with the below command.
+
+|                  |
+|------------------|
+| sudo update-grub |
+|                  |
+
+1.  Reboot your system.
+
+<span id="_ntc5japht5fh" class="anchor"></span>Make a ls-iommu script just to make your life easier
+
+1.  Create the file /usr/local/bin/ls-iommu with.
+
+|                                   |
+|-----------------------------------|
+| sudo nano /usr/local/bin/ls-iommu |
+|                                   |
+
+1.  Paste the below bash script into the file and save with CTRL+X
+    > Note: Code gotten from [*here*](https://forum.level1techs.com/t/ubuntu-17-04-vfio-pcie-passthrough-kernel-update-4-14-rc1/119639) originally by Wendell from Level1Techs.
+
+<table>
+<tbody>
+<tr class="odd">
+<td>#!/bin/bash<br />
+<strong>for</strong> d <strong>in</strong> /sys/kernel/iommu_groups/*/devices/*; <strong>do</strong><br />
+n=${d#*/iommu_groups/*}; n=${n%%/*}<br />
+printf 'IOMMU Group %s ' &quot;$n&quot;<br />
+lspci -nns &quot;${d##*/}&quot;<br />
+<strong>done</strong></td>
+</tr>
+</tbody>
+</table>
+
+1.  Now make the script executable with
+
+|                                       |
+|---------------------------------------|
+| sudo chmod +x /usr/local/bin/ls-iommu |
+|                                       |
+
+1.  The script is now executable and you will be able to run it with.
+
+|          |
+|----------|
+| ls-iommu |
+|          |
+
+1.  The output should look something like this.<img src="screenshots/image1.png" width="624" height="125" />
+
+2.  Make sure that the VGA device you want to passthrough is in its own group along with its audio device, like in this example for my GTX 1070 ti.<img src="screenshots/image2.png" width="624" height="44" />
+    > If the VGA controller and accompanying audio device are not in their own group together with nothing else in the group, you will have to apply the ACS override patch to the kernel, which is outside the scope of this guide as I have not personally needed it yet.
+    > If anyone knows how to apply it then message me on twitter and I will gladly include it!
+    > [*https://twitter.com/TheHikariKnight*](https://twitter.com/TheHikariKnight)
+
+<span id="_kttnwnwx06zh" class="anchor"></span>Isolating/stubbing your GPU for passthrough
+
+Warning: Before continuing with this, make sure you have a second, *different model* of GPU available, this can be an internal GPU like an Intel GPU on your CPU or a second dedicated Graphics Card (that is a different model! Or you might run into issues from my experience), make sure this GPU is used as your current Linux Graphics output! As the instructions below will make the stubbed GPU not usable in your Linux system until you undo this!
+
+For simplicity and to avoid unnecessary files, this guide will only use the modprobe approach to stub the GPU, other distributions may or may not use a different approach.
+
+1.  Depending on the card you want to pass through being Nvidia or AMD please create the modprobe config file for that gpu.
+
+|                                       |                                       |
+|---------------------------------------|---------------------------------------|
+| Nvidia GPU Passthrough **\_\_\_**     | AMD GPU Passthrough **\_\_\_**        |
+| sudo nano /etc/modprobe.d/nvidia.conf | sudo nano /etc/modprobe.d/amdgpu.conf |
+|                                       |                                       |
+
+1.  Paste in the below content based on your card to make sure vfio is loaded before your graphic card driver, then save the file with CTRL+X.
+
+|                                     |                                    |
+|-------------------------------------|------------------------------------|
+| Nvidia GPU Passthrough **\_\_\_**   | AMD GPU Passthrough **\_\_\_**     |
+| softdep nvidia pre: vfio vfio\_pci
+
+ softdep nouveau pre: vfio vfio\_pci  | softdep amdgpu pre: vfio vfio\_pci |
+
+1.  Now we need to find the PCI-e ID for the graphic card (and its audio controller) that we will be passing through to the virtual machine. To find it we will use the ls-iommu script we made earlier.
+
+|                                 |
+|---------------------------------|
+| ls-iommu | grep -iP "VGA|audio" |
+|                                 |
+
+1.  This should list up any VGA and audio devices, for my example I will be passing through my Nvidia GTX 1070 ti, I have highlighted the PCI-e ID in the output so you know what you are looking for (make sure you grab the ID for both the VGA device and the Audio device that belongs to the graphic card, you will need both!!).<img src="screenshots/image3.png" width="624" height="48" />
+    > If it is not noticable in the image, I am interested in the IDs which are inside the brackets at the end of the lines with the Nvidia device, these being **10de:1b82** and **10de:10f0** for me.
+
+2.  Make a modprobe config file for vfio.
+
+|                                          |
+|------------------------------------------|
+| sudo nano /etc/modprobe.d/vfio\_pci.conf |
+|                                          |
+
+1.  Paste the following into the file (replace my PCI-e IDs with your own!)
+    > Then save the file with CTRL+X.
+
+|                                           |
+|-------------------------------------------|
+| options vfio\_pci ids=10de:1b82,10de:10f0 |
+|                                           |
+
+1.  Reboot your computer then verify that the graphic card you stubbed is being used by the vfio-pci kernel driver using the below command.
+    > You are looking for the line “Kernel driver in use: vfio-pci” on the graphic card and its audio device that you stubbed.
+
+|                                                            |
+|------------------------------------------------------------|
+| lspci -vnn | grep -iP "vga|amdgpu|nvidia|nouveau|vfio-pci" |
+
+<span id="_lzddsb3mru3s" class="anchor"></span>
+Tell KVM to ignore MSRS to avoid a BSOD on newer Windows 10 builds (1803+)
+
+1.  Make a new modprobe file for kvm.
+
+|                                    |
+|------------------------------------|
+| sudo nano /etc/modprobe.d/kvm.conf |
+|                                    |
+
+1.  Paste in the content from the box below.
+    > The first line tells kvm to ignore MSRS while the second line stops the kvm from spamming notifications into the tty that it has ignored MSRS.
+
+|                                     |
+|-------------------------------------|
+| options kvm ignore\_msrs=1
+
+ options kvm report\_ignored\_msrs=0  |
+|                                     |
+
+1.  Save the file by pressing CTRL+X.
+
+<span id="_4etpds14tq29" class="anchor"></span>Edit apparmor permissions to give libvirt device access
+
+1.  Edit the abstractions file for libvirt-qemu.
+
+|                                                     |
+|-----------------------------------------------------|
+| sudo nano /etc/apparmor.d/abstractions/libvirt-qemu |
+|                                                     |
+
+1.  Press CTRL+W and search for “usb access” without the quotes and make sure that section looks like the box below to enable full USB access.
+
+|                        |
+|------------------------|
+| \# for usb access
+
+ /dev/bus/usb/\*\* rw,
+
+ /etc/udev/udev.conf r,
+
+ /sys/bus/ r,
+
+ /sys/class/ r,
+
+ /run/udev/data/\* rw,   |
+|                        |
+
+1.  Now go to the bottom of the file and add the permissions for looking-glass (which we will install later!).
+
+|                            |
+|----------------------------|
+| \# Looking Glass
+
+ /dev/shm/looking-glass rw,  |
+|                            |
+
+1.  If you are planning to pass through a RAW block device (like an SSD) you can add them to the bottom of the file too, however instead of using /dev/sdX I will highly recommend you use the persistent names for the block devices instead, to avoid accidentally passing the wrong device if the letter changes after a reboot or change to the physical system (which can happen!).
+    > I personally use the WWID symbolic links for the block devices inside /dev/disk/by-id/ as this is guaranteed to be persistent and unique per storage device!
+    > The below box is an example based on me passing through my SSD.
+    > I would then use the same path I gave apparmor when I pass through that SSD, and it will guarantee that only that disk gets used for the virtual machine.
+
+|                                                                     |
+|---------------------------------------------------------------------|
+| \# Raw Disk Access
+
+ /dev/disk/by-id/ata-SAMSUNG\_MZ7TD128HAFV-000L1\_S14TNSAD626520 rw,  |
+
+1.  Once done, save the file with CTRL+X and restart apparmor with the below command.
+
+|                               |
+|-------------------------------|
+| sudo service apparmor restart |
+|                               |
+
+<span id="_u7mzzwpzjnjj" class="anchor"></span>Making the virtual machine
 
 Note: If you have been following this guide until now, reboot your computer to make sure all your changes get applied and libvirt and QEmu gets properly started.
 
@@ -87,9 +310,7 @@ Note: If you have been following this guide until now, reboot your computer to m
     > Note: if you are planning to use a physical disk device, make a small qcow2 disk as you will need it later.
 
 2.  At the end of the configuration wizard, make sure you check the box for
-    **Customize configuration before install**.
-
-<img src="media/image4.png" width="396" height="433" />
+    > **Customize configuration before install**.<img src="screenshots/image4.png" width="396" height="433" />
 
 3.  Switch the firmware from BIOS to UEFI (this cannot be changed through the gui once the virtual machine is created!)
 
@@ -116,8 +337,9 @@ Warning: I have gotten extremely mixed results with usb (both 2.0 and 3.x) attac
 |                                   |
 |-----------------------------------|
 | virsh edit yourvirtualmachinename |
+|                                   |
 
-1.  Locate this part of the file that is talking about disk and qcow2, this is the disk you made in the configuration wizard.<img src="media/image5.png" width="624" height="106" />
+1.  Locate this part of the file that is talking about disk and qcow2, this is the disk you made in the configuration wizard.<img src="screenshots/image5.png" width="624" height="106" />
 
 2.  To make the virtual machine use the raw disk of your choice you want to replace it with this, and remember to use the same file you added to the apparmor configuration as the source device.
 
@@ -152,7 +374,7 @@ Warning: I have gotten extremely mixed results with usb (both 2.0 and 3.x) attac
 
 5.  Add a new storage disk image (or reuse the one from the configuration wizard if you are using a physical disk instead).
 
-6.  Set the Bus type to VirtIO and click finish.<img src="media/image6.png" width="344" height="368" />
+6.  Set the Bus type to VirtIO and click finish.<img src="screenshots/image6.png" width="344" height="368" />
 
 7.  Start your Virtual Machine, once Windows has finished loading, shut the machine down again and change the Bus type for Disk 1 to VirtIO.
 
@@ -177,16 +399,16 @@ Note: Make sure you have installed the VirtIO drivers and configured your Disk 1
 
 |                                                                                       |
 |---------------------------------------------------------------------------------------|
-| &lt;disk type='block' device='disk'&gt;                                               
-                                                                                        
- &lt;driver name='qemu' type='raw' cache='none' io='native'/&gt;                        
-                                                                                        
- &lt;source dev='/dev/disk/by-id/ata-SAMSUNG\_MZ7TD128HAFV-000L1\_S14TNSAD626520'/&gt;  
-                                                                                        
- &lt;target dev='sda' bus='virtio'/&gt;                                                 
-                                                                                        
- &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;               
-                                                                                        
+| &lt;disk type='block' device='disk'&gt;
+
+ &lt;driver name='qemu' type='raw' cache='none' io='native'/&gt;
+
+ &lt;source dev='/dev/disk/by-id/ata-SAMSUNG\_MZ7TD128HAFV-000L1\_S14TNSAD626520'/&gt;
+
+ &lt;target dev='sda' bus='virtio'/&gt;
+
+ &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;
+
  &lt;/disk&gt;                                                                          |
 |                                                                                       |
 
@@ -195,16 +417,16 @@ Note: Make sure you have installed the VirtIO drivers and configured your Disk 1
 
 |                                                                                       |
 |---------------------------------------------------------------------------------------|
-| &lt;disk type='block' device='disk'&gt;                                               
-                                                                                        
- &lt;driver name='qemu' type='raw' cache='none' io='native' discard='unmap'/&gt;        
-                                                                                        
- &lt;source dev='/dev/disk/by-id/ata-SAMSUNG\_MZ7TD128HAFV-000L1\_S14TNSAD626520'/&gt;  
-                                                                                        
- &lt;target dev='sda' bus='scsi'/&gt;                                                   
-                                                                                        
- &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;               
-                                                                                        
+| &lt;disk type='block' device='disk'&gt;
+
+ &lt;driver name='qemu' type='raw' cache='none' io='native' discard='unmap'/&gt;
+
+ &lt;source dev='/dev/disk/by-id/ata-SAMSUNG\_MZ7TD128HAFV-000L1\_S14TNSAD626520'/&gt;
+
+ &lt;target dev='sda' bus='scsi'/&gt;
+
+ &lt;address type='drive' controller='0' bus='0' target='0' unit='0'/&gt;
+
  &lt;/disk&gt;                                                                          |
 |                                                                                       |
 
@@ -212,8 +434,8 @@ Note: Make sure you have installed the VirtIO drivers and configured your Disk 1
 
 |                                                              |
 |--------------------------------------------------------------|
-| &lt;controller type='scsi' index='0' model='virtio-scsi'&gt; 
-                                                               
+| &lt;controller type='scsi' index='0' model='virtio-scsi'&gt;
+
  &lt;/controller&gt;                                           |
 |                                                              |
 
@@ -264,10 +486,10 @@ The Nvidia driver will check to see if it is running in a hypervisor and will di
 
 |                            |
 |----------------------------|
-| &lt;kvm&gt;                
-                             
- &lt;hidden state='on'/&gt;  
-                             
+| &lt;kvm&gt;
+
+ &lt;hidden state='on'/&gt;
+
  &lt;/kvm&gt;                |
 |                            |
 
@@ -339,7 +561,7 @@ virsh net-start isolated</td>
 </table>
 
 1.  You will now be able to add the isolated virtual network to any new virtual network card, for the best performance you should set the device model to VirtIO.
-    > <img src="media/image7.png" width="624" height="174" />
+    > <img src="screenshots/image7.png" width="624" height="174" />
 
 2.  You will now be able to set up a file sharing to share files between the Host and the Guest should you wish to do that, you will also be able to set up the software based kvm switch mentioned later in this document. Host can be reached at 10.10.10.1 if you used the default config.
 
@@ -387,18 +609,18 @@ This is a good alternative to LookingGlass alone or to use in along with Looking
 
 |                                        |
 |----------------------------------------|
-| SendMode Input                         
-                                         
- \#SingleInstance Force                  
-                                         
- \#NoEnv                                 
-                                         
- Process, Priority,, High                
-                                         
- ^&lt;!Space::                           
-                                         
- Run, putty.exe -load "vm-detach",,hide  
-                                         
+| SendMode Input
+
+ \#SingleInstance Force
+
+ \#NoEnv
+
+ Process, Priority,, High
+
+ ^&lt;!Space::
+
+ Run, putty.exe -load "vm-detach",,hide
+
  return                                  |
 |                                        |
 
@@ -424,8 +646,8 @@ For routing audio to PulseAudio instead (but may not work on some systems), chec
 
 |                                         |
 |-----------------------------------------|
-| \#!/bin/bash                            
-                                          
+| \#!/bin/bash
+
  virt-viewer -w "yourvirtualmachinename"  |
 |                                         |
 
@@ -433,12 +655,12 @@ For routing audio to PulseAudio instead (but may not work on some systems), chec
 
 |                                                                                 |
 |---------------------------------------------------------------------------------|
-| \#!/bin/bash                                                                    
-                                                                                  
- virt-viewer -w "win10" &                                                         
-                                                                                  
- sleep 10                                                                         
-                                                                                  
+| \#!/bin/bash
+
+ virt-viewer -w "win10" &
+
+ sleep 10
+
  xdotool windowminimize $(xdotool search --name "win10 \\(1\\) \\- Virt Viewer")  |
 |                                                                                 |
 
@@ -461,12 +683,12 @@ Note: The benefit with this over routing PulseAudio is that you can get sound fr
 
 |                                                                                |
 |--------------------------------------------------------------------------------|
-| Windows Registry Editor Version 5.00                                           
-                                                                                 
- \[HKEY\_LOCAL\_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Scream\\Options\]  
-                                                                                 
- "UnicastIPv4"="10.10.10.1"                                                      
-                                                                                 
+| Windows Registry Editor Version 5.00
+
+ \[HKEY\_LOCAL\_MACHINE\\SYSTEM\\CurrentControlSet\\Services\\Scream\\Options\]
+
+ "UnicastIPv4"="10.10.10.1"
+
  "UnicastPort"=dword:00000fab                                                    |
 |                                                                                |
 
@@ -476,14 +698,14 @@ Note: The benefit with this over routing PulseAudio is that you can get sound fr
 
 |                                                     |
 |-----------------------------------------------------|
-| sudo apt install build-essential libpulse-dev git   
-                                                      
- mkdir devel && cd devel                              
-                                                      
- git clone https://github.com/duncanthrax/scream.git  
-                                                      
- cd ./scream/Receivers/pulseaudio                     
-                                                      
+| sudo apt install build-essential libpulse-dev git
+
+ mkdir devel && cd devel
+
+ git clone https://github.com/duncanthrax/scream.git
+
+ cd ./scream/Receivers/pulseaudio
+
  make                                                 |
 |                                                     |
 
@@ -534,8 +756,8 @@ I will write how to do this on a single user, as enabling this for multiple user
 
 |                                 |
 |---------------------------------|
-| \# Pulseaudio access            
-                                  
+| \# Pulseaudio access
+
  /run/user/1000/pulse/native rw,  |
 |                                 |
 
@@ -557,12 +779,12 @@ I will write how to do this on a single user, as enabling this for multiple user
 
 |                                                                               |
 |-------------------------------------------------------------------------------|
-| &lt;qemu:commandline&gt;                                                      
-                                                                                
- &lt;qemu:env name='QEMU\_AUDIO\_DRV' value='pa'/&gt;                           
-                                                                                
- &lt;qemu:env name='QEMU\_PA\_SERVER' value='/run/user/1000/pulse/native'/&gt;  
-                                                                                
+| &lt;qemu:commandline&gt;
+
+ &lt;qemu:env name='QEMU\_AUDIO\_DRV' value='pa'/&gt;
+
+ &lt;qemu:env name='QEMU\_PA\_SERVER' value='/run/user/1000/pulse/native'/&gt;
+
  &lt;/qemu:commandline&gt;                                                      |
 |                                                                               |
 
@@ -590,16 +812,16 @@ Qemu 2.xx has audio crackling whenever you run anything CPU intensive, the sever
 
 |                                                                    |
 |--------------------------------------------------------------------|
-| mkdir ~/devel                                                      
-                                                                     
- cd ~/devel                                                          
-                                                                     
- wget https://download.qemu.org/qemu-3.1.0.tar.xz                    
-                                                                     
- tar -xf qemu-3.1.0.tar.xz                                           
-                                                                     
- cd qemu-3.1.0                                                       
-                                                                     
+| mkdir ~/devel
+
+ cd ~/devel
+
+ wget https://download.qemu.org/qemu-3.1.0.tar.xz
+
+ tar -xf qemu-3.1.0.tar.xz
+
+ cd qemu-3.1.0
+
  ./configure --target-list=x86\_64-softmmu --audio-drv-list=alsa,pa  |
 |                                                                    |
 
@@ -608,10 +830,10 @@ Qemu 2.xx has audio crackling whenever you run anything CPU intensive, the sever
 
 |                                                                                   |
 |-----------------------------------------------------------------------------------|
-| make                                                                              
-                                                                                    
- sudo cp x86\_64-softmmu/qemu-system-x86\_64 /usr/local/bin/qemu3.1-system-x86\_64  
-                                                                                    
+| make
+
+ sudo cp x86\_64-softmmu/qemu-system-x86\_64 /usr/local/bin/qemu3.1-system-x86\_64
+
  sudo cp -r pc-bios /usr/local/share/qemu                                           |
 |                                                                                   |
 
@@ -713,8 +935,8 @@ For option 1 and 2 you use the below 2 commands to figure out which groups the u
 
 |                                     |
 |-------------------------------------|
-| ls-iommu | grep -i "usb controller" 
-                                      
+| ls-iommu | grep -i "usb controller"
+
  ls-iommu | grep -i "group X"         |
 |                                     |
 
@@ -757,8 +979,8 @@ Linux Uprising has a nice guide that you can read [*here*](https://www.linuxupri
 
 |                                                                          |
 |--------------------------------------------------------------------------|
-| flatpak install flathub org.freedesktop.Platform.GL.nvidia-MAJOR-MINOR   
-                                                                           
+| flatpak install flathub org.freedesktop.Platform.GL.nvidia-MAJOR-MINOR
+
  flatpak install flathub org.freedesktop.Platform.GL32.nvidia-MAJOR-MINOR  |
 |                                                                          |
 
@@ -766,8 +988,8 @@ Linux Uprising has a nice guide that you can read [*here*](https://www.linuxupri
 
 |                                                                     |
 |---------------------------------------------------------------------|
-| flatpak install flathub org.freedesktop.Platform.GL.nvidia-390-48   
-                                                                      
+| flatpak install flathub org.freedesktop.Platform.GL.nvidia-390-48
+
  flatpak install flathub org.freedesktop.Platform.GL32.nvidia-390-48  |
 |                                                                     |
 
@@ -783,15 +1005,15 @@ Linux Uprising has a nice guide that you can read [*here*](https://www.linuxupri
 | flatpak install flathub com.moonlight\_stream.Moonlight |
 |                                                         |
 
-1.  Open Geforce Experience on your virtual machine, click on the cogwheel and go to the Shield section and enable Gamestream.<img src="media/image8.png" width="624" height="173" />
+1.  Open Geforce Experience on your virtual machine, click on the cogwheel and go to the Shield section and enable Gamestream.<img src="screenshots/image8.png" width="624" height="173" />
 
 2.  Open up Moonlight Streaming and click the cogwheel in the top right and change any settings you would like.
-    > Note: You can play around with the video bitrate for better quality overall, I have not personally noticed any issues related to latency or stutter when using the Host-Only network over the VirtIO network device when I decided to max the bitrate for testing once.<img src="media/image9.png" width="624" height="486" />
+    > Note: You can play around with the video bitrate for better quality overall, I have not personally noticed any issues related to latency or stutter when using the Host-Only network over the VirtIO network device when I decided to max the bitrate for testing once.<img src="screenshots/image9.png" width="624" height="486" />
 
-3.  Once done, click the back button and click Add PC and input the Host Only network IP address for the virtual machine.<img src="media/image10.png" width="624" height="378" />
+3.  Once done, click the back button and click Add PC and input the Host Only network IP address for the virtual machine.<img src="screenshots/image10.png" width="624" height="378" />
 
 4.  The machine should be detected and added to the list with a lock on it, once you click on it you will be asked to input a one time pin given to you by the Moonlight Streaming Client that you will have to type into your virtual machine.
-    > Note: If the pin input notification does not show up for you, try go into Geforce Experience and remove all Shield devices to reset all Shield authentications.<img src="media/image11.png" width="624" height="138" />
+    > Note: If the pin input notification does not show up for you, try go into Geforce Experience and remove all Shield devices to reset all Shield authentications.<img src="screenshots/image11.png" width="624" height="138" />
 
 5.  If successful the lock will be removed from the icon and you now just launch Steam or your games through Moonlight whenever you need Gamepad support!
     > Read about any hotkeys that Moonlight Streaming has here: [*https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide\#keyboardmousegamepad-input-options*](https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide#keyboardmousegamepad-input-options)
@@ -806,42 +1028,42 @@ The ProcessorAffinity value is essentially the value of all the cores you want t
 
 |                                                                                                    |
 |----------------------------------------------------------------------------------------------------|
-| \# Start the exe                                                                                   
-                                                                                                     
- **$app** = **Start-Process** -FilePath "C:\\Games\\Guild Wars 2\\Gw2-64.exe" -ArgumentList "$args"  
-                                                                                                     
- \# Get the process ID                                                                               
-                                                                                                     
- **$proc** = **Get-Process** Gw2-64                                                                  
-                                                                                                     
- \# Set the priority and affinity                                                                    
-                                                                                                     
- **$proc**.ProcessorAffinity = **60**                                                                
-                                                                                                     
- **$proc**.PriorityClass = "High"                                                                    
-                                                                                                     
- \# Uncomment the below line if you want the script to pause at the end                              
-                                                                                                     
- \#cmd /c pause | out-null                                                                           
-                                                                                                     
- \# Core list                                                                                        
-                                                                                                     
- \# core\# = Value                                                                                   
-                                                                                                     
- \# 1 = **1**                                                                                        
-                                                                                                     
- \# 2 = **2**                                                                                        
-                                                                                                     
- \# 3 = **4**                                                                                        
-                                                                                                     
- \# 4 = **8**                                                                                        
-                                                                                                     
- \# 5 = **16**                                                                                       
-                                                                                                     
- \# 6 = **32**                                                                                       
-                                                                                                     
- \# 7 = **64**                                                                                       
-                                                                                                     
+| \# Start the exe
+
+ **$app** = **Start-Process** -FilePath "C:\\Games\\Guild Wars 2\\Gw2-64.exe" -ArgumentList "$args"
+
+ \# Get the process ID
+
+ **$proc** = **Get-Process** Gw2-64
+
+ \# Set the priority and affinity
+
+ **$proc**.ProcessorAffinity = **60**
+
+ **$proc**.PriorityClass = "High"
+
+ \# Uncomment the below line if you want the script to pause at the end
+
+ \#cmd /c pause | out-null
+
+ \# Core list
+
+ \# core\# = Value
+
+ \# 1 = **1**
+
+ \# 2 = **2**
+
+ \# 3 = **4**
+
+ \# 4 = **8**
+
+ \# 5 = **16**
+
+ \# 6 = **32**
+
+ \# 7 = **64**
+
  \# 8 = **128**                                                                                      |
 |                                                                                                    |
 
@@ -904,14 +1126,14 @@ Note: This guide does not cover pinning CPU threads
 
 |                                      |
 |--------------------------------------|
-| &lt;cputune&gt;                      
-                                       
- &lt;vcpupin vcpu='0' cpuset='0'/&gt;  
-                                       
- &lt;vcpupin vcpu='1' cpuset='1'/&gt;  
-                                       
- &lt;emulatorpin cpuset='0-1'/&gt;     
-                                       
+| &lt;cputune&gt;
+
+ &lt;vcpupin vcpu='0' cpuset='0'/&gt;
+
+ &lt;vcpupin vcpu='1' cpuset='1'/&gt;
+
+ &lt;emulatorpin cpuset='0-1'/&gt;
+
  &lt;/cputune&gt;                      |
 |                                      |
 
@@ -937,7 +1159,7 @@ Make sure your *Memory Interleaving* setting in the UEFI is set to NUMA mode ins
 | lstopo |
 |        |
 
-1.  You will get a window similar to this<img src="media/image12.png" width="556" height="480" />
+1.  You will get a window similar to this<img src="screenshots/image12.png" width="556" height="480" />
 
 2.  If you look carefully, the graphics card I stubbed earlier is on NUMA node 0 (remember I stubbed the PCI-e ids **10de:1b82** and **10de:10f0**) so preferably I want to pin only cpus from NUMA node 0 to my virtual machine (see previous section) and only allocate memory from NUMA node 0 to the virtual machine, so let us do exactly that!
 
@@ -955,10 +1177,10 @@ Make sure your *Memory Interleaving* setting in the UEFI is set to NUMA mode ins
 
 |                                           |
 |-------------------------------------------|
-| &lt;numatune&gt;                          
-                                            
- &lt;memory mode='strict' nodeset='0'/&gt;  
-                                            
+| &lt;numatune&gt;
+
+ &lt;memory mode='strict' nodeset='0'/&gt;
+
  &lt;/numatune&gt;                          |
 |                                           |
 
@@ -969,10 +1191,10 @@ Make sure your *Memory Interleaving* setting in the UEFI is set to NUMA mode ins
 
 |                                                             |
 |-------------------------------------------------------------|
-| &lt;numa&gt;                                                
-                                                              
- &lt;cell id='0' cpus='0-1' memory='8388608' unit='KiB'/&gt;  
-                                                              
+| &lt;numa&gt;
+
+ &lt;cell id='0' cpus='0-1' memory='8388608' unit='KiB'/&gt;
+
  &lt;/numa&gt;                                                |
 |                                                             |
 
@@ -980,18 +1202,18 @@ Make sure your *Memory Interleaving* setting in the UEFI is set to NUMA mode ins
 
 |                                                             |
 |-------------------------------------------------------------|
-| &lt;cpu mode='custom' match='exact' check='partial'&gt;     
-                                                              
- &lt;model fallback='allow'&gt;EPYC-IBPB&lt;/model&gt;        
-                                                              
- &lt;topology sockets='1' cores='2' threads='1'/&gt;          
-                                                              
- &lt;numa&gt;                                                 
-                                                              
- &lt;cell id='0' cpus='0-1' memory='8388608' unit='KiB'/&gt;  
-                                                              
- &lt;/numa&gt;                                                
-                                                              
+| &lt;cpu mode='custom' match='exact' check='partial'&gt;
+
+ &lt;model fallback='allow'&gt;EPYC-IBPB&lt;/model&gt;
+
+ &lt;topology sockets='1' cores='2' threads='1'/&gt;
+
+ &lt;numa&gt;
+
+ &lt;cell id='0' cpus='0-1' memory='8388608' unit='KiB'/&gt;
+
+ &lt;/numa&gt;
+
  &lt;/cpu&gt;                                                 |
 
 1.  Once you are done you save the file with CTRL+X.
@@ -1078,4 +1300,4 @@ When you open ukuu it should look like this once it has checked for any new kern
 
 Kernels with the Ubuntu icon are kernels scheduled or already released for Ubuntu.
 
-<img src="media/image13.png" width="568" height="416" />
+<img src="screenshots/image13.png" width="568" height="416" />
