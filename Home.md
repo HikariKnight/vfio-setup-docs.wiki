@@ -21,7 +21,6 @@ The terminal
 |                                                                |
 |----------------------------------------------------------------|
 | Text appearing like this, means it should be run in a terminal |
-|                                                                |
 
 File edit
 
