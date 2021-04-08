@@ -38,9 +38,9 @@ The table below is used when there are different configurations to do based on h
 |------------------------------------|--------------------------------------|
 |     Things to do for config 1      |     `Things to do for config 2`      |
 
-Support me on patreon if you feel like it, sadly my release schedule is spotty at best due to real life.
+Support me on ko-fi if you feel like it and if it has helped you.
 
-[*https://www.patreon.com/HikariKnight*](https://www.patreon.com/HikariKnight)
+[*https://ko-fi.com/hikariknight*](https://ko-fi.com/hikariknight)
 
 ## Why and what is this for? Why bother?
 
