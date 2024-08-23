@@ -7,8 +7,8 @@ Hello, my name is Ove, also known as HikariKnight.
 I am a mostly unemployed IT worker and have been so since 2013, I have a passion for scripting, automation, virtualization, Linux and cross platform development.
 
 Overall I have about 15 years of experience in this through just studying in my personal time since I was 13.
-I also have dyslexia, so if something is not understandable for you, feel free to @ me on twitter
-[*https://twitter.com/TheHikariKnight*](https://twitter.com/TheHikariKnight)
+I also have dyslexia, so if something is not understandable for you, feel free to @ me on mastodon
+[*https://mstdn.social/@hikariknight*](https://mstdn.social/@hikariknight)
 
 I decided to write this guide to make it easier for people to get VFIO GPU passthrough set up and running and properly configured, as I noticed all the guides out there stop after you have the virtual machine running with GPU passthrough and do not show how to improve it or maintain it if you are planning on using it permanently.
 Like in some cases related to SSD passthrough, they do not notify users that they need to configure their SSD as a SCSI device and make the virtual machine use the virtio-scsi controller in order to enable TRIM support.
